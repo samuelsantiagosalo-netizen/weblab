@@ -43,11 +43,21 @@ htpasswd -cbB /etc/apache2/.htpasswd-apolo alumno Usuario1.
 chown root:www-data /etc/apache2/.htpasswd-apolo
 chmod 640 /etc/apache2/.htpasswd-apolo
 
-# mas configuracion de apolo
+# más configuracion de apolo solo ip 
 mkdir -p /var/www/apolo.olimpo.test/solo-ip
 cp /vagrant/files/apolo.olimpo.test/solo-ip/index.html /var/www/apolo.olimpo.test/solo-ip/index.html
 cp /vagrant/files/apolo.olimpo.test/apolo.olimpo.test.conf /etc/apache2/sites-available/apolo.olimpo.test.conf
 a2ensite apolo.olimpo.test.conf
 apache2ctl configtest
 systemctl reload apache2
+
+# más configuracion de apolo solo dominio
+mkdir -p /var/www/apolo.olimpo.test/solo-dominio
+cp /vagrant/files/apolo.olimpo.test/solo-dominio/index.html /var/www/apolo.olimpo.test/solo-dominio/index.html
+cp /vagrant/files/apolo.olimpo.test/apolo.olimpo.test.conf /etc/apache2/sites-available/apolo.olimpo.test.conf
+a2ensite apolo.olimpo.test.conf
+apache2ctl configtest
+systemctl reload apache2
+
+
 
