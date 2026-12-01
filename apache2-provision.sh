@@ -18,3 +18,36 @@ a2ensite atenea.olimpo.test.conf
 # Reiniciar el servicio 
 #
 systemctl restart apache2
+
+
+#  Crear el directorio privado de Apolo 
+mkdir -p /var/www/apolo.olimpo.test/privado
+
+#  Copiar la configuración del sitio, el .htaccess y la página de prueba desde /vagrant/files
+cp /vagrant/files/apolo.olimpo.test/apolo.olimpo.test.conf /etc/apache2/sites-available/apolo.olimpo.test.conf
+cp /vagrant/files/apolo.olimpo.test/privado/.htaccess /var/www/apolo.olimpo.test/privado/.htaccess
+cp /vagrant/files/apolo.olimpo.test/privado/index.html /var/www/apolo.olimpo.test/privado/index.html
+
+#  Crear el archivo de contraseñas sin pedir clave interactivamente (-b) usando Bcrypt (-B)
+htpasswd -cbB /etc/apache2/.htpasswd-apolo alumno alumno
+chown root:www-data /etc/apache2/.htpasswd-apolo
+chmod 640 /etc/apache2/.htpasswd-apolo
+
+#  Activar el sitio, comprobar sintaxis y recargar Apache
+a2ensite apolo.olimpo.test.conf
+apache2ctl configtest
+systemctl reload apache2
+
+#  Creacion del usuario alumno
+htpasswd -cbB /etc/apache2/.htpasswd-apolo alumno Usuario1.
+chown root:www-data /etc/apache2/.htpasswd-apolo
+chmod 640 /etc/apache2/.htpasswd-apolo
+
+# mas configuracion de apolo
+mkdir -p /var/www/apolo.olimpo.test/solo-ip
+cp /vagrant/files/apolo.olimpo.test/solo-ip/index.html /var/www/apolo.olimpo.test/solo-ip/index.html
+cp /vagrant/files/apolo.olimpo.test/apolo.olimpo.test.conf /etc/apache2/sites-available/apolo.olimpo.test.conf
+a2ensite apolo.olimpo.test.conf
+apache2ctl configtest
+systemctl reload apache2
+
