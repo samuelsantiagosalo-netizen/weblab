@@ -5,7 +5,7 @@ HTTP 401
 # 2. Con usuario alumno y contraseña debe devolver 200 OK y el contenido esperado
 GET http://apolo.olimpo.test/privado/
 [BasicAuth]
-alumno:tu_contraseña_aqui
+alumno:Usuario1.
 HTTP 200
 [Asserts]
 body contains "Contenido privado de Apolo"
