@@ -1,6 +1,4 @@
-# Web Lab 2 - Apache Authentication and Access Control
-
-**Student:** Samuel Santiago Estévez  
+# Web Lab 2 - Apache Authentication and Access Control  
 **Branch:** `web-lab-2`
 
 In this lab I continue from Web Lab 1 and add access control and authentication rules to the `apolo.olimpo.test` virtual host in Apache. The main goals are to configure Basic Authentication with `.htaccess`, block access by IP address, block access by domain name, automate the Apache setup with Vagrant, and verify everything using `curl` and Hurl.
@@ -20,8 +18,8 @@ In the `Vagrantfile`, the local website directories `files/apolo.olimpo.test` an
 The main files used in this lab are:
 
 - `Vagrantfile`: defines the `dns` and `web` machines, private IPs, synced folders, and provisioners.
-- `apache2-provision.sh`: automates the Apache configuration, password file creation, and service reload.
-- `files/apolo.olimpo.test/apolo.olimpo.test.conf`: VirtualHost configuration with the new security rules.
+- `apache2-provision.sh`: automates the Apache configuration, password file creation, and service restart.
+- `files/mercurio.olimpo.test/apolo.olimpo.test.conf`: VirtualHost configuration with the new security rules.
 - `files/apolo.olimpo.test/privado/.htaccess`: Basic Authentication rules for the private folder.
 - `hurl/`: contains the three automated Hurl test files (`01-basic-auth.hurl`, `02-ip-restriction.hurl`, `03-domain-restriction.hurl`).
 
@@ -29,13 +27,13 @@ The main files used in this lab are:
 
 Before making any changes, I started both virtual machines with:
 
-```bash
+```
 vagrant up
 ```
 
 Then I checked that DNS resolution from Web Lab 1 was still working properly for both domains:
 
-```bash
+```
 dig apolo.olimpo.test +short
 dig atenea.olimpo.test +short
 ```
@@ -56,7 +54,7 @@ I created the folder `files/apolo.olimpo.test/privado` and added an `index.html`
 Contenido privado de Apolo
 ```
 
-Next, I edited `files/apolo.olimpo.test/apolo.olimpo.test.conf` to allow `.htaccess` authentication rules inside `/var/www/apolo.olimpo.test/privado`:
+Next, I edited `files/mercurio.olimpo.test/apolo.olimpo.test.conf` to allow `.htaccess` authentication rules inside `/var/www/apolo.olimpo.test/privado`:
 
 ```apache
 <Directory /var/www/apolo.olimpo.test/privado>
@@ -71,7 +69,7 @@ I used `AllowOverride AuthConfig` so Apache only allows authentication directive
 
 Inside the `web` machine, I created the password file `/etc/apache2/.htpasswd-apolo` for the user `alumno` using bcrypt encryption (`-B`). I saved it inside `/etc/apache2/` instead of `/var/www/` so nobody can download it from the browser:
 
-```bash
+```
 sudo htpasswd -cbB /etc/apache2/.htpasswd-apolo alumno Usuario1.
 sudo chown root:www-data /etc/apache2/.htpasswd-apolo
 sudo chmod 640 /etc/apache2/.htpasswd-apolo
@@ -94,7 +92,7 @@ Finally, I copied the updated site configuration to `/etc/apache2/sites-availabl
 
 First, I tested the private URL without sending any username or password:
 
-```bash
+```
 curl -i http://apolo.olimpo.test/privado/
 ```
 
@@ -104,7 +102,7 @@ Apache returned `401 Unauthorized` along with the `WWW-Authenticate: Basic` head
 
 Next, I tested with the user `alumno`:
 
-```bash
+```
 curl -i -u alumno http://apolo.olimpo.test/privado/
 ```
 
@@ -116,7 +114,7 @@ With the correct password, Apache returned `200 OK` and showed `Contenido privad
 
 The second task was to create a folder called `solo-ip` where the host machine (`192.168.57.1`) is blocked, while other machines like the DNS server (`192.168.57.10`) can still enter.
 
-I created `files/apolo.olimpo.test/solo-ip/index.html` and added this block to `files/apolo.olimpo.test/apolo.olimpo.test.conf`:
+I created `files/apolo.olimpo.test/solo-ip/index.html` with the text `Acceso permitido desde esta IP` and added this block to `files/mercurio.olimpo.test/apolo.olimpo.test.conf`:
 
 ```apache
 <Directory /var/www/apolo.olimpo.test/solo-ip>
@@ -137,7 +135,7 @@ ErrorDocument 403 "You do not have permission to access apolo.olimpo.test"
 
 From the host machine (`192.168.57.1`), I sent a request directly to the web server IP using the `Host` header so Apache selects the `apolo.olimpo.test` VirtualHost:
 
-```bash
+```
 curl -i -H "Host: apolo.olimpo.test" http://192.168.57.11/solo-ip/
 ```
 
@@ -147,7 +145,7 @@ Apache blocked the request and returned `403 Forbidden` with the custom message.
 
 Then I ran the test from the DNS virtual machine (`192.168.57.10`):
 
-```bash
+```
 curl -i http://apolo.olimpo.test/solo-ip/
 ```
 
@@ -161,7 +159,7 @@ The third task was to create a folder called `solo-dominio` and block any client
 
 I created `files/apolo.olimpo.test/solo-dominio/index.html` with the text:
 
-```html
+```
 Acceso permitido
 ```
 
@@ -169,7 +167,7 @@ Acceso permitido
 
 For `Require not host` to work in Apache, the web server must be able to resolve the client IP to a hostname (reverse DNS / PTR) and then resolve that hostname back to the same IP (forward DNS / A). I checked this from the `web` machine for `192.168.57.10`:
 
-```bash
+```
 dig -x 192.168.57.10 +short
 dig ns1.olimpo.test +short
 ```
@@ -180,7 +178,7 @@ The reverse lookup returned `ns1.olimpo.test.` and the forward lookup returned `
 
 ### Configuring and testing domain restriction
 
-I added the following block to `files/apolo.olimpo.test/apolo.olimpo.test.conf`:
+I added the following block to `files/mercurio.olimpo.test/apolo.olimpo.test.conf`:
 
 ```apache
 <Directory /var/www/apolo.olimpo.test/solo-dominio>
@@ -193,7 +191,7 @@ I added the following block to `files/apolo.olimpo.test/apolo.olimpo.test.conf`:
 
 From the DNS machine (`ns1.olimpo.test`), Apache identified the client as part of `olimpo.test` and returned `403 Forbidden`:
 
-```bash
+```
 curl -i http://apolo.olimpo.test/solo-dominio/
 ```
 
@@ -201,7 +199,7 @@ curl -i http://apolo.olimpo.test/solo-dominio/
 
 From the host machine (which does not belong to `olimpo.test`), Apache returned `200 OK` and displayed `Acceso permitido`:
 
-```bash
+```
 curl -i -H "Host: apolo.olimpo.test" http://192.168.57.11/solo-dominio/
 ```
 
@@ -211,33 +209,37 @@ curl -i -H "Host: apolo.olimpo.test" http://192.168.57.11/solo-dominio/
 
 To make sure the whole configuration is applied automatically without manual steps, I updated `apache2-provision.sh`.
 
-Since `files/apolo.olimpo.test` is already mounted on `/var/www/apolo.olimpo.test` via `synced_folder` in the `Vagrantfile`, the script does not need to copy the HTML or `.htaccess` files manually (in fact, copying them over themselves caused file issues during testing). The clean script copies the VirtualHost config, generates `.htpasswd-apolo` with bcrypt, sets the permissions, enables the site, checks the syntax, and reloads Apache:
+Since `files/apolo.olimpo.test` and `files/atenea.olimpo.test` are already mounted via `synced_folder` in the `Vagrantfile`, the script does not need to copy the HTML or `.htaccess` files manually. It copies both VirtualHost configs from `files/mercurio.olimpo.test/`, enables `auth_basic`, generates `.htpasswd-apolo` with bcrypt, sets the permissions, enables both sites, checks the syntax, and restarts Apache:
 
-```bash
-#!/bin/bash
+```
+#!/bin/
 set -e
 
-# Copy Apolo VirtualHost configuration
-cp /vagrant/files/apolo.olimpo.test/apolo.olimpo.test.conf /etc/apache2/sites-available/apolo.olimpo.test.conf
+# Copiar configuraciones de Apolo y Atenea
+cp /vagrant/files/mercurio.olimpo.test/apolo.olimpo.test.conf /etc/apache2/sites-available/apolo.olimpo.test.conf
+cp /vagrant/files/mercurio.olimpo.test/atenea.olimpo.test.conf /etc/apache2/sites-available/atenea.olimpo.test.conf
 
-# Create password file with bcrypt (-B)
+# Asegurar módulo y crear fichero de contraseñas con Bcrypt (-B)
+a2enmod auth_basic
 htpasswd -cbB /etc/apache2/.htpasswd-apolo alumno Usuario1.
 chown root:www-data /etc/apache2/.htpasswd-apolo
 chmod 640 /etc/apache2/.htpasswd-apolo
 
-# Enable site, validate configuration, and reload Apache
+# Activar ambos sitios, comprobar sintaxis y reiniciar Apache
 a2ensite apolo.olimpo.test.conf
+a2ensite atenea.olimpo.test.conf
 apache2ctl configtest
-systemctl reload apache2
+systemctl restart apache2
 ```
 
-I tested the script directly with:
+I tested the full provisioning from scratch with:
 
-```bash
-vagrant provision web --provision-with apache2-provision
+```
+vagrant destroy -f
+vagrant up
 ```
 
-Apache reported `Syntax OK` and reloaded cleanly.
+Apache reported `Syntax OK` and both sites loaded cleanly.
 
 ## 7. Automated tests with Hurl
 
@@ -245,13 +247,15 @@ To test the three security rules automatically from the host machine, I created 
 
 ### `hurl/01-basic-auth.hurl`
 
-```hurl
+```
 # 1. Sin credenciales debe devolver 401 Unauthorized
-GET http://apolo.olimpo.test/privado/
+GET http://192.168.57.11/privado/
+Host: apolo.olimpo.test
 HTTP 401
 
 # 2. Con usuario alumno y contraseña debe devolver 200 OK y el contenido esperado
-GET http://apolo.olimpo.test/privado/
+GET http://192.168.57.11/privado/
+Host: apolo.olimpo.test
 [BasicAuth]
 alumno:Usuario1.
 HTTP 200
@@ -261,7 +265,7 @@ body contains "Contenido privado de Apolo"
 
 ### `hurl/02-ip-restriction.hurl`
 
-```hurl
+```
 # Desde el host (192.168.57.1), la petición por IP con Host apolo.olimpo.test debe dar 403 Forbidden
 GET http://192.168.57.11/solo-ip/
 Host: apolo.olimpo.test
@@ -270,7 +274,7 @@ HTTP 403
 
 ### `hurl/03-domain-restriction.hurl`
 
-```hurl
+```
 # Desde el host (fuera de olimpo.test), el acceso debe ser 200 OK
 GET http://192.168.57.11/solo-dominio/
 Host: apolo.olimpo.test
@@ -283,7 +287,7 @@ body contains "Acceso permitido"
 
 I ran all three test files together from the project folder:
 
-```bash
+```
 hurl --test hurl/01-basic-auth.hurl hurl/02-ip-restriction.hurl hurl/03-domain-restriction.hurl
 ```
 
@@ -291,6 +295,6 @@ First test execution:
 
 ![Hurl test run](img/19-hurls.png)
 
-After cleaning up `apache2-provision.sh` and re-provisioning the `web` machine, I ran the full Hurl test suite again. All 3 files (4 requests in total) passed with `100.0%` success and `0` failures:
+After cleaning up `apache2-provision.sh` and rebuilding the machines, I ran the full Hurl test suite again. All 3 files (4 requests in total) passed with `100.0%` success and `0` failures:
 
 ![Final Hurl verification](img/20-comprobacion-final-hurl-.png)

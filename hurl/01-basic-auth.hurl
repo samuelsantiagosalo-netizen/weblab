@@ -1,9 +1,11 @@
 # 1. Sin credenciales debe devolver 401 Unauthorized
-GET http://apolo.olimpo.test/privado/
+GET http://192.168.57.11/privado/
+Host: apolo.olimpo.test
 HTTP 401
 
 # 2. Con usuario alumno y contraseña debe devolver 200 OK y el contenido esperado
-GET http://apolo.olimpo.test/privado/
+GET http://192.168.57.11/privado/
+Host: apolo.olimpo.test
 [BasicAuth]
 alumno:Usuario1.
 HTTP 200
