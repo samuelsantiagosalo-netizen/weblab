@@ -1,81 +1,140 @@
-# HTTP Lab 1 - Virtual Hosts
+# Web Lab 3 - Acceso web seguro (HTTPS)
 
-This document explains how I configured two Apache Virtual Hosts (`apolo.olimpo.test` and `atenea.olimpo.test`) on a single web server using a local DNS server and Vagrant.
+En esta práctica se configura el acceso web seguro mediante **HTTPS** en el servidor Apache (`mercurio.olimpo.test`) para los sitios virtuales `apolo.olimpo.test` y `atenea.olimpo.test`. El despliegue incluye la configuración de un cortafuegos con **UFW**, la generación de un certificado autofirmado con extensión **SAN** mediante **OpenSSL**, el aseguramiento de permisos de las claves, la redirección automática de HTTP (`80`) a HTTPS (`443`), la automatización completa en `apache2-provision.sh` y la validación mediante pruebas **Hurl**.
 
-## 1. Initial Configuration and Environment Setup
+---
 
-To start this practice, I used Vagrant to create two Debian virtual machines on a private network (`192.168.57.0/24`). The first machine acts as the DNS server (`ns1.olimpo.test` with IP `192.168.57.10`), and the second is the Apache web server (`mercurio.olimpo.test` with IP `192.168.57.11`).
+## 1. Entorno y estructura del proyecto
 
-I started the environment by opening my terminal and running the `vagrant up` command. Once the machines were running, I needed to check if the basic DNS resolution was working. I used the `dig` command on both machines to see if they could translate their own names into the correct IP addresses.
+Partiendo del entorno base de Vagrant con dos máquinas virtuales Debian Bookworm en la red privada `192.168.57.0/24`:
 
-DNS verification from dns(<img/01-dig-apolo.png>)
+- **Servidor DNS (`ns1.olimpo.test` — `192.168.57.10`):** Resuelve `olimpo.test`, `mercurio.olimpo.test` y los alias CNAME `apolo.olimpo.test` y `atenea.olimpo.test`.
+- **Servidor Web (`mercurio.olimpo.test` — `192.168.57.11`):** Ejecuta Apache2 sirviendo ambos sitios virtuales.
 
+Para mantener una estructura limpia y no exponer ficheros de configuración dentro de los `DocumentRoot`, todos los ficheros de configuración de Apache y OpenSSL se almacenan en `files/mercurio.olimpo.test/`:
 
-## 2. Apolo DNS Configuration
+- `olimpo.cnf`: plantilla de OpenSSL con extensión SAN.
+- `apolo.olimpo.test.conf` y `apolo.olimpo.test.ssl.conf`: redirección HTTP y sitio HTTPS de Apolo.
+- `atenea.olimpo.test.conf` y `atenea.olimpo.test.ssl.conf`: redirección HTTP y sitio HTTPS de Atenea.
 
-To make the first website work, I had to create an alias. I edited the `olimpo.test` forward zone file and added a CNAME record so that the name `apolo` points directly to the web server (`mercurio.olimpo.test.`).
+---
 
-Before saving and applying this, it is very important to check for syntax errors. I used the command `sudo named-checkzone olimpo.test /vagrant/files/ns1.olimpo.test/olimpo.test.dns`. It returned an "OK" message.
+## 2. Pre-requisitos y configuración del cortafuegos (UFW)
 
-Apolo zone validation(<img/03-apolo-olimpo.test.png>)
+Antes de habilitar HTTPS, se verifica la resolución DNS de ambos dominios desde `mercurio` y se instala el cortafuegos **UFW** abriendo únicamente los puertos necesarios (`SSH` y tráfico web HTTP/HTTPS).
 
-After applying the changes with `vagrant provision dns`, I tested the new alias. To be completely sure it worked without shortcuts, I ran the full `dig apolo.olimpo.test` command. Because this command generates a lot of text, I looked carefully at the "ANSWER SECTION" in the terminal output. There, I could clearly confirm that `apolo` was pointing to `mercurio.olimpo.test.` and resolving to the `192.168.57.11` IP address.
+En Debian Bookworm, el perfil de UFW para los puertos `80` y `443` se denomina `"WWW Full"` (equivalente a `"Apache Full"` en Ubuntu):
 
-## 3. Apolo Web Server Deployment
+```
+sudo apt update
+sudo apt install -y ufw
+sudo ufw allow ssh
+sudo ufw allow "WWW Full"
+sudo ufw enable
+sudo ufw status
+```
 
-Next, I configured the Apache VirtualHost for Apolo. I set the `ServerName` to `apolo.olimpo.test` and defined its document root folder. The most important security setting here is `Options +Indexes`. I also configured custom 403 and 404 error pages and separate log files. After enabling the site with `sudo a2ensite apolo.olimpo.test.conf`, I restarted the Apache service.
+![Estado del cortafuegos UFW](img/01-instalar-cortafuegos-abrir-puertos.png)
 
-To verify that it worked, I opened my web browser:
+---
 
-First, I visited the root address (`http://apolo.olimpo.test`). Because I enabled `Options +Indexes` and I did not put a default `index.html` file in the folder, the server showed a list of all the files inside the directory.
-Apolo directory listing(<img/05-index.html.png>)
+## 3. Habilitación de `mod_ssl` y creación del certificado SSL
 
-Then, I visited `http://apolo.olimpo.test/apolo.html`, and the normal HTML page loaded successfully.
-Apolo site(<img/04-apolo.html.png>)
+Primero se habilita el módulo SSL de Apache y se reinicia el servicio para cargarlo:
 
-Finally, I tried to access a file that does not exist (`http://apolo.olimpo.test/index.html`). The server correctly returned my custom error page saying "Resource not found on apolo.olimpo.test".
-Apolo 404 error(<img/06-404.html.png>)
+```
+sudo a2enmod ssl
+sudo systemctl restart apache2
+```
 
-## 4. Atenea DNS Configuration
+![Habilitación del módulo mod_ssl](img/02-habilitar-modssl.png)
 
-I repeated the DNS process for the second website. I added another CNAME record for `atenea` pointing to `mercurio.olimpo.test.`. Because I modified the zone file, I had to increase the serial number to `3` so the DNS service knows there is a new version and updates it.
+A continuación se crea el fichero `files/mercurio.olimpo.test/olimpo.cnf` para generar el certificado autofirmado de forma no interactiva (`prompt = no`) e incluir la extensión **Subject Alternative Name (SAN)** con `DNS.1 = *.olimpo.test` y `DNS.2 = olimpo.test`. De este modo un único certificado cubre tanto `apolo.olimpo.test` como `atenea.olimpo.test`:
 
-I checked the syntax again and ran the provision command. To verify the connection, I ran `dig atenea.olimpo.test` and checked the "ANSWER SECTION" again. Everything was correct, and the domain successfully pointed to the web server's IP.
+```
+sudo openssl req -x509 -nodes -days 365 -newkey rsa:2048 \
+  -keyout /etc/ssl/private/olimpo.test.key \
+  -out /etc/ssl/certs/olimpo.test.crt \
+  -config /vagrant/files/mercurio.olimpo.test/olimpo.cnf
+```
 
-## 5. Atenea Web Server Deployment
+Se comprueba que el campo SAN quedó grabado correctamente:
 
-The Atenea VirtualHost has a stricter security configuration. I set the `ServerName` and the document root, but this time I used the `Options -Indexes` directive. This tells Apache to completely block directory listing.
+```
+openssl x509 -in /etc/ssl/certs/olimpo.test.crt -noout -text | grep -A 2 "Subject Alternative Name"
+```
 
-I enabled the site, restarted Apache, and tested the URLs in the browser:
+![Creación del certificado SSL y verificación SAN](img/03-creacion-certificado-ssl.png)
 
-When I accessed the specific HTML file (`http://atenea.olimpo.test/atenea.html`), the page displayed perfectly.
-Atenea site(<img/07-atenea.html.png>)
+### Asegurar los ficheros de claves
 
-However, when I tried to visit the root domain (`http://atenea.olimpo.test`) without specifying a file, the server blocked me. It returned a custom 403 error saying "You do not have permission to access atenea.olimpo.test".
-Atenea 403 error(<img/08-atenea.olimpo.test.png>)
+Se aplican permisos restrictivos para proteger la clave privada (`640`, propiedad de `root:ssl-cert`) y dejar el certificado público legible (`644`, propiedad de `root:root`):
 
-When I asked for a missing file (`http://atenea.olimpo.test/index.html`), I got my custom 404 error page.
-Atenea 404 error(<img/09-index.htmlatenea.png>)
+```
+sudo chown root:ssl-cert /etc/ssl/private/olimpo.test.key
+sudo chmod 640 /etc/ssl/private/olimpo.test.key
+sudo chown root:root /etc/ssl/certs/olimpo.test.crt
+sudo chmod 644 /etc/ssl/certs/olimpo.test.crt
+```
 
-I also tried to access the `messages/` subfolder directly (`http://atenea.olimpo.test/messages/`). Since directory listing is disabled, this also returned a 403 Forbidden error.
-Atenea messages 403 error(<img/10-atena-messages.png>)
+---
 
-## 6. Comparing the Security Directives
+## 4. Configuración HTTPS y redirección en `apolo.olimpo.test`
 
-The main difference between Apolo and Atenea is how they handle directory requests. 
+Se crea el VirtualHost seguro `apolo.olimpo.test.ssl.conf` escuchando en `*:443` con `SSLEngine on`, apuntando a `/etc/ssl/certs/olimpo.test.crt` y `/etc/ssl/private/olimpo.test.key`, y exigiendo cifrado en su directorio mediante `SSLRequireSSL`. También se mantienen sus páginas de error personalizadas (`403` y `404`).
 
-Apolo uses `Options +Indexes`. This means if a user visits a folder that does not have a default HTML index file, the server will openly show a list of all the files inside that folder (returning a 200 OK status).
+Además, se modifica `apolo.olimpo.test.conf` en el puerto `80` para redirigir automáticamente todo el tráfico HTTP a HTTPS:
 
-Atenea uses `Options -Indexes`. This is much more secure because it completely forbids directory browsing. If a user tries to access a folder without requesting a specific file, the server will reject the connection and return a 403 Forbidden status to protect the internal files.
+```apache
+<VirtualHost *:80>
+    ServerName apolo.olimpo.test
+    Redirect / https://apolo.olimpo.test/
+</VirtualHost>
+```
 
-## 7. Script Automation
+Tras copiar los ficheros a `/etc/apache2/sites-available/`, habilitar el sitio SSL con `a2ensite`, validar con `apache2ctl configtest` y recargar Apache, se comprueba el acceso seguro y la redirección automática en el navegador:
 
-After testing everything manually, I decided to automate the Apache configuration. I added all the necessary commands to my `apache2-provision.sh` script.
+![Funcionamiento HTTPS de apolo.olimpo.test](img/04-funcionamiento-apolo-olimpo.png)
 
-When Vagrant runs this script, it automatically copies the configuration files to `/etc/apache2/sites-available/`, enables the Apolo and Atenea sites using `a2ensite`, checks the Apache syntax, and restarts the service. I tested this by running `vagrant provision web` in my terminal, and it completed the entire process without any manual intervention.
+---
 
-## 8. Final Reproducibility Test
+## 5. Configuración HTTPS y redirección en `atenea.olimpo.test`
 
-As a system administrator, it is important to prove that the infrastructure is solid and reproducible as code. To test this, I completely destroyed both virtual machines by running `vagrant destroy `. This deleted all the memory and hard drives.
+Se repite el proceso para `atenea.olimpo.test` reutilizando el mismo certificado wildcard con SAN (`*.olimpo.test`):
 
-Then, I rebuilt the entire laboratory from scratch using the `vagrant up` command. Because everything was automated in the Vagrantfile and the provisioning scripts, the network, the DNS zones, the aliases, and the Apache Virtual Hosts were created automatically. I ran the `dig` commands and checked the browser again, and everything worked perfectly on the first try.
+- En `atenea.olimpo.test.ssl.conf` (`*:443`) se activa SSL, se exige cifrado con `SSLRequireSSL` y se mantiene `Options -Indexes` para seguir bloqueando el listado de directorios (`403 Forbidden`).
+- En `atenea.olimpo.test.conf` (`*:80`) se añade `Redirect / https://atenea.olimpo.test/`.
+
+![Comprobación HTTPS de atenea.olimpo.test](img/05-comprobacion-olimpo-atenea.png)
+
+---
+
+## 6. Automatización y prueba de reproducibilidad
+
+Todos los pasos anteriores (instalación de UFW, `ssl-cert` y OpenSSL, apertura de puertos, activación de `mod_ssl`, generación del certificado con `olimpo.cnf`, permisos, copia de los 4 ficheros `.conf`, habilitación de sitios y reinicio de Apache) se han automatizado en **`apache2-provision.sh`**.
+
+Para verificar que la infraestructura es completamente reproducible desde cero en cualquier equipo, se destruyen y reconstruyen ambas máquinas virtuales:
+
+```
+vagrant destroy -f
+vagrant up dns
+vagrant up web
+```
+
+---
+
+## 7. Comprobación automatizada con Hurl
+
+En la carpeta `hurl/` se incluyen dos baterías de pruebas (`hurl/apolo.hurl` y `hurl/atenea.hurl`) configuradas con `resolve:` e `insecure: true` para que puedan ejecutarse directamente desde cualquier anfitrión sin modificar `/etc/hosts` y aceptando el certificado autofirmado.
+
+Las pruebas verifican en ambos sitios:
+1. Redirección `302 Found` de `http://` a `https://`.
+2. Respuesta `200 OK` por HTTPS en `apolo.html` y `atenea.html`.
+3. Listado de directorios permitido (`200 OK`) en Apolo y bloqueado (`403 Forbidden`) en Atenea.
+4. Páginas de error `404 Not Found` personalizadas por HTTPS.
+
+Ejecución de las pruebas:
+
+```
+hurl --test hurl/*.hurl
+```
