@@ -1,16 +1,17 @@
 #!/bin/bash
 set -e
 
-# 1. Instalar cortafuegos, paquete ssl-cert, openssl y curl para pruebas
-DEBIAN_FRONTEND=noninteractive apt-get install -y ufw ssl-cert openssl curl
+# 1. Instalar cortafuegos, paquete ssl-cert, openssl, curl y apachetop
+DEBIAN_FRONTEND=noninteractive apt-get install -y ufw ssl-cert openssl curl apachetop
 
 # 2. Configurar y activar el cortafuegos UFW (SSH + HTTP/HTTPS)
 ufw allow ssh
 ufw allow "WWW Full"
 ufw --force enable
 
-# 3. Habilitar el módulo SSL en Apache
+# 3. Habilitar los módulos SSL y status en Apache
 a2enmod ssl
+a2enmod status
 
 # 4. Generar clave privada y certificado autofirmado con SAN
 openssl req -x509 -nodes -days 365 -newkey rsa:2048 \

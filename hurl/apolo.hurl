@@ -33,3 +33,14 @@ resolve: apolo.olimpo.test:443:192.168.57.11
 HTTP 404
 [Asserts]
 body contains "Resource not found on apolo.olimpo.test"
+
+# 5. Pagina de estado del servidor (mod_status) por HTTPS en Apolo
+GET https://apolo.olimpo.test/server-status?auto
+[Options]
+insecure: true
+resolve: apolo.olimpo.test:443:192.168.57.11
+HTTP 200
+[Asserts]
+body contains "Total Accesses"
+body contains "BusyWorkers"
+body contains "IdleWorkers"
